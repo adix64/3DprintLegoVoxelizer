@@ -25,17 +25,17 @@ void MeshVoxelizer::RenderImGUI()
 	ImGui_ImplGlfwGL3_NewFrame();
 	// 1. Show a simple window
 	bool xt = true;
-	ImGui::SetNextWindowSize(ImVec2(200, 400), ImGuiSetCond_FirstUseEver);
-	ImGui::SetNextWindowPos(ImVec2(200, 200), ImGuiSetCond_FirstUseEver);
+	ImGui::SetNextWindowSize(ImVec2(260, 390), ImGuiSetCond_FirstUseEver);
+	ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiSetCond_FirstUseEver);
 	//ImGui::PushStyleColor(ImGuiCol_Border, ImColor(255, 100, 100));
-	ImGui::Begin("", &xt,ImVec2(600,600));
+	ImGui::Begin("Mesh Voxelizer", &xt,ImVec2(260,390));
 	ImGui::Text("_______MODEL_______");
 
 	ImGui::Text(crtChr->mName.c_str());
 	
 	if (ImGui::Button("Prev"))
 	{
-		crtChrIDX = (crtChrIDX - 1) % mCharacters.size();
+		crtChrIDX = (crtChrIDX + mCharacters.size() - 1) % mCharacters.size();
 		crtChr = mCharacters[crtChrIDX];
 	}
 	ImGui::SameLine();
@@ -91,7 +91,7 @@ void MeshVoxelizer::RenderImGUI()
 
 	if (ImGui::Button("++"))
 	{
-		crtChr->voxResolution -= 0.25f;
+		crtChr->voxResolution = max(0.25f, crtChr->voxResolution - 0.25f);
 		VoxelizeBodyModel(crtChr->voxResolution);
 	}
 	ImGui::SameLine();
@@ -103,7 +103,13 @@ void MeshVoxelizer::RenderImGUI()
 
 
 	ImGui::Text("_____BUILD_MODE_____");
-	ImGui::Checkbox("TopDown", &topDown);
+	ImGui::Checkbox("Build layer by layer", &topDown);
+	ImGui::Checkbox("Orbit preview", &autoRotate);
+	ImGui::Text("Voxel size: %.2f", crtChr->voxResolution);
+	ImGui::Text("Voxels: %d", (int)crtChr->pc_points.size());
+	ImGui::Text("V: source / voxels   A: orbit");
+	ImGui::Text("B: build   Up/Down: layer");
+	ImGui::Text("U: hide interface");
 	ImGui::End();
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 	ImGui::Render();
@@ -200,8 +206,14 @@ void MeshVoxelizer::OnInputUpdate(float deltaTime, int mods)
 
 void MeshVoxelizer::OnKeyPress(int key, int mods)
 {
-	if (key < 256)
+	if (key >= 0 && key < 256)
 		keyStates[key] = true;
+	if (key == GLFW_KEY_V) showVoxels = !showVoxels;
+	if (key == GLFW_KEY_A) autoRotate = !autoRotate;
+	if (key == GLFW_KEY_U) showGUI = !showGUI;
+	if (key == GLFW_KEY_B) topDown = !topDown;
+	if (key == GLFW_KEY_UP) crtChr->currentLayer = min((int)crtChr->Yvoxels.size() - 1, crtChr->currentLayer + 1);
+	if (key == GLFW_KEY_DOWN) crtChr->currentLayer = max(0, crtChr->currentLayer - 1);
 
 	if (key == GLFW_KEY_4)
 		drawBodyWireframe = !drawBodyWireframe;
@@ -213,7 +225,7 @@ void MeshVoxelizer::OnKeyPress(int key, int mods)
 		glfwSetInputMode(window->GetGLFWWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 		m_altDown = true;
 	}else	
-	if (key == 27)
+	if (key == GLFW_KEY_ESCAPE)
 	{
 		exit(0);
 	}
@@ -250,7 +262,7 @@ void MeshVoxelizer::OnKeyRelease(int key, int mods)
 		m_altDown = false;
 		return;
 	}
-	if (key < 256)
+	if (key >= 0 && key < 256)
 		keyStates[key] = false;
 	
 }

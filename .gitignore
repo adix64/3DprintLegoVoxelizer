@@ -1,0 +1,13 @@
+# Visual Studio local state and generated build output
+/.vs/
+/Visual Studio/.vs/
+/Visual Studio/obj/
+/x64/
+/x86/
+/Win32/
+/Debug/
+/Release/
+
+# Local UI state and intermediate documentation
+/imgui.ini
+/README.portfolio.md

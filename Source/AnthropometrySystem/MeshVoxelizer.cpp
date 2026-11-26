@@ -22,7 +22,7 @@ bool runAnthropometryAlgorithm = true;
 
 MeshVoxelizer::MeshVoxelizer()
 {
-	m_width = 800; m_height = 450;
+	m_width = 1280; m_height = 720;
 	glClearDepth(1);
 	glEnable(GL_DEPTH_TEST);
 	LoadShaders();
@@ -86,7 +86,7 @@ MeshVoxelizer::MeshVoxelizer()
 	InitBodyModel("Assets/Models/Tom", "tom.obj", "tom.png", 6);
 	//InitBodyModel("Assets/Models/Spike", "spike.obj", "spike.png", 4);
 	
-	OnWindowResize(800, 450);
+	OnWindowResize(1280, 720);
 	
 
 	InitTheGUI();
@@ -111,6 +111,9 @@ void MeshVoxelizer::InitBodyModel(const char *fileLocation, const char* fileName
 	crtChr->mNumVerts = mesh->positions.size();
 
 	crtChr->textureData = stbi_load((std::string(fileLocation) + "/" + texture).c_str(), &(crtChr->texW), &(crtChr->texH), &(crtChr->texCh), 0);
+
+	crtChr->sourceTexture = new Texture2D();
+	crtChr->sourceTexture->Load2D((std::string(fileLocation) + "/" + texture).c_str(), GL_REPEAT);
 
 	cout << endl << "______________________________________________________"
 		<< endl << "Measuring " << fileName << "  ...  Vertex count: " << crtChr->mNumVerts << endl;
@@ -151,9 +154,13 @@ void MeshVoxelizer::InitBodyModel(const char *fileLocation, const char* fileName
 		crtChr->vertexGraph[mesh->indices[i + 2]].emplace(mesh->indices[i + 1]);
 	}
 
-	VoxelizeBodyModel(0.5);
+	VoxelizeBodyModel(crtChr->voxResolution);
 
-	camPivot = glm::vec3(0, crtChr->aabbMax.y - (crtChr->aabbMin.y + crtChr->aabbMax.y) * .333f,0);
+	camPivot = (crtChr->aabbMin + crtChr->aabbMax) * .5f;
+	const float bodyHeight = crtChr->aabbMax.y - crtChr->aabbMin.y;
+	glm::vec3 initialEye = camPivot + glm::vec3(sin(.22f) * bodyHeight * 1.55f, bodyHeight * .16f, cos(.22f) * bodyHeight * 1.55f);
+	glm::vec3 initialUp(0, 1, 0);
+	camera = Camera(initialEye, camPivot, initialUp);
 
 	std::chrono::high_resolution_clock::time_point t2 = std::chrono::high_resolution_clock::now();
 	auto duration = std::chrono::duration_cast<std::chrono::milliseconds > (t2 - t1).count();
@@ -209,8 +216,8 @@ void MeshVoxelizer::VoxelizeBodyModel(float res)
 											  pc_result->vertices[i].y,
 											  pc_result->vertices[i].z));
 		
-		coords = { glm::clamp(pc_result->colors[i].x,0.f,1.f) * texW, 
-			(1.f - glm::clamp(pc_result->colors[i].y,0.f,1.f)) * texH };
+		coords = { static_cast<unsigned>(glm::clamp(pc_result->colors[i].x,0.f,1.f) * (texW - 1)),
+			static_cast<unsigned>((1.f - glm::clamp(pc_result->colors[i].y,0.f,1.f)) * (texH - 1)) };
 
 		base_idx = numCh * (coords.y *texW + coords.x);
 		float pxr = texData[base_idx + 0];
@@ -277,11 +284,12 @@ void MeshVoxelizer::VoxelizeBodyModel(float res)
 				positions.push_back(transformedPos);
 				vcolors.push_back(YvoxCols[i][j]);
 				normals.push_back(cubeMesh->normals[k]);
-				indices.push_back(k + vindex);
+
 			}
+			for (unsigned index : cubeMesh->indices) indices.push_back(index + vindex);
 			vindex += cubeMesh->positions.size();
 		}
-		indexLayerStops.push_back(vindex);
+		indexLayerStops.push_back(static_cast<unsigned>(indices.size()));
 	}
 	layeredMesh->InitFromData(positions, normals, vcolors, indices);
 	if (crtChr->mVoxelMesh)
@@ -291,6 +299,7 @@ void MeshVoxelizer::VoxelizeBodyModel(float res)
 	}
 	crtChr->mVoxelMesh = layeredMesh;
 	crtChr->indexLayerStops = indexLayerStops;
+	crtChr->currentLayer = max(0, min(crtChr->currentLayer, static_cast<int>(indexLayerStops.size()) - 1));
 
 	//printf("Number of vertices: %ld\n", result->nvertices);
 	//printf("Number of indices: %ld\n", result->nindices);

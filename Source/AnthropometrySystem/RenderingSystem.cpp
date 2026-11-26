@@ -8,6 +8,9 @@
 #include <algorithm>
 
 #include <chrono>
+#include <fstream>
+#include <sstream>
+#include <iomanip>
 
 #include <stb/stb_image.h>
 #include <stb/stb_image_write.h>
@@ -66,6 +69,14 @@ void MeshVoxelizer::LoadShaders()
 		Shader *shader = new Shader("VertexColor");
 		shader->AddShader("Shaders/defaultVertexShader.glsl", GL_VERTEX_SHADER);
 		shader->AddShader("Assets/Shaders/VertexColor.FS.glsl", GL_FRAGMENT_SHADER);
+		shader->CreateAndLink();
+		shaders[shader->GetName()] = shader;
+	}
+
+	{
+		Shader *shader = new Shader("SourceMesh");
+		shader->AddShader("Shaders/defaultVertexShader.glsl", GL_VERTEX_SHADER);
+		shader->AddShader("Shaders/sourceMeshFragment.glsl", GL_FRAGMENT_SHADER);
 		shader->CreateAndLink();
 		shaders[shader->GetName()] = shader;
 	}
@@ -261,6 +272,15 @@ void MeshVoxelizer::RenderBody()
 	glLineWidth(2);
 	glm::mat4 modelMatrix = glm::mat4(1);// glm::scale(glm::mat4(1), glm::vec3(0.5f));
 
+	if (!showVoxels)
+	{
+		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+		RenderSimpleMesh(crtChr->mMesh, shaders["SourceMesh"], glm::mat4(1), crtChr->sourceTexture);
+		glDisable(GL_CULL_FACE);
+		return;
+	}
+	if (crtChr->indexLayerStops.empty()) return;
+	crtChr->currentLayer = max(0, min(crtChr->currentLayer, (int)crtChr->indexLayerStops.size() - 1));
 	Shader *shader = shaders["default"];
 	shader->Use();
 	
@@ -300,15 +320,17 @@ void MeshVoxelizer::RenderBody()
 	int colLoc = glGetUniformLocation(shader->GetProgramID(), "uColor");
 	glUniform3f(colLoc, activeLayerColor.x, activeLayerColor.y, activeLayerColor.z);
 	int crtLayerIndices = crtChr->currentLayer > 0 ? crtChr->indexLayerStops[crtChr->currentLayer - 1] : 0;
-	glDrawElementsBaseVertex(GL_TRIANGLES, crtChr->indexLayerStops[crtChr->currentLayer] - crtLayerIndices, 
-								GL_UNSIGNED_INT, 0, crtLayerIndices);
+	glDrawElements(GL_TRIANGLES, crtChr->indexLayerStops[crtChr->currentLayer] - crtLayerIndices,
+		GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<size_t>(crtLayerIndices) * sizeof(unsigned)));
 	glUniform3f(colLoc, otherLayersColor.x, otherLayersColor.y, otherLayersColor.z);
 
-	if(topDown)
-		glDrawElementsBaseVertex(GL_TRIANGLES, crtChr->indexLayerStops[crtChr->currentLayer - 1], GL_UNSIGNED_INT, 0, 0);
-	else
-		glDrawElementsBaseVertex(GL_TRIANGLES, crtChr->indexLayerStops[crtChr->indexLayerStops.size() - 1] - crtChr->indexLayerStops[crtChr->currentLayer],
-									GL_UNSIGNED_INT, 0, crtChr->indexLayerStops[crtChr->currentLayer]);
+	if (crtLayerIndices > 0)
+		glDrawElements(GL_TRIANGLES, crtLayerIndices, GL_UNSIGNED_INT, 0);
+	if (!topDown) {
+		const unsigned end = crtChr->indexLayerStops[crtChr->currentLayer];
+		glDrawElements(GL_TRIANGLES, crtChr->indexLayerStops.back() - end, GL_UNSIGNED_INT,
+			reinterpret_cast<void*>(static_cast<size_t>(end) * sizeof(unsigned)));
+	}
 
 	glDisable(GL_CULL_FACE);
 }
@@ -344,8 +366,38 @@ void MeshVoxelizer::RenderSkybox()
 }
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void MeshVoxelizer::ConfigurePortfolioDemo(const std::string& directory)
+{
+	portfolioDemo = true;
+	captureDirectory = directory;
+	portfolioFrame = 0;
+	crtChr->voxResolution = 2.0f;
+	VoxelizeBodyModel(crtChr->voxResolution);
+	showGUI = false;
+	autoRotate = false;
+	const glm::vec3 center = (crtChr->aabbMin + crtChr->aabbMax) * .5f;
+	camPivot = center;
+	std::cout << "Portfolio capture renderer: " << glGetString(GL_RENDERER) << std::endl;
+	std::cout << "Capturing 360 actual OpenGL backbuffer frames at 1280x720, playback 30 fps." << std::endl;
+}
+
 void MeshVoxelizer::Update(float deltaTimeSeconds)
 {
+	if (portfolioDemo) {
+		deltaTimeSeconds = 1.0f / 30.0f;
+		const float t = portfolioFrame / 30.0f;
+		showVoxels = t >= 2.0f;
+		topDown = t >= 5.0f && t < 10.0f;
+		const int last = (int)crtChr->indexLayerStops.size() - 1;
+		crtChr->currentLayer = topDown ? min(last, (int)((t - 5.0f) / 5.0f * last)) : last;
+		activeLayerColor = otherLayersColor = glm::vec3(1);
+		const float height = crtChr->aabbMax.y - crtChr->aabbMin.y;
+		const float theta = t < 3.0f ? .22f : .22f + (t - 3.0f) * .28f;
+		glm::vec3 eye = camPivot + glm::vec3(sin(theta) * height * 1.55f, height * .16f, cos(theta) * height * 1.55f);
+		glm::vec3 up(0, 1, 0);
+		camera = Camera(eye, camPivot, up);
+	}
+	if (autoRotate) camera.RotateAroundPointY(deltaTimeSeconds * 0.28f, camPivot);
 	view_matrix = camera.GetViewMatrix();
 	m_deltaTime = deltaTimeSeconds;
 
@@ -354,14 +406,14 @@ void MeshVoxelizer::Update(float deltaTimeSeconds)
 	
 	glLineWidth(3);
 	glViewport(m_width / GUI_FRACTION , 0, m_width - m_width / GUI_FRACTION, m_height);
-	glClearColor(backgroundColors[backgroundID].r, backgroundColors[backgroundID].g, backgroundColors[backgroundID].b, 1);
+	glClearColor(.075f, .085f, .105f, 1);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	
 	glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 	
 	RenderBody();
-	RenderSkybox();
-	RenderImGUI();
+	// Neutral background keeps source and voxel colors easy to compare.
+	if (showGUI) RenderImGUI();
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////// COLOR PICKING FB ///////////////////////////////////////////////////////////////////// 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -390,5 +442,21 @@ void MeshVoxelizer::Update(float deltaTimeSeconds)
 
 void MeshVoxelizer::FrameEnd() {
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
+	if (portfolioDemo) {
+		glReadBuffer(GL_BACK);
+		glPixelStorei(GL_PACK_ALIGNMENT, 1);
+		std::vector<unsigned char> pixels(m_width * m_height * 3);
+		glReadPixels(0, 0, m_width, m_height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+		std::ostringstream path;
+		path << captureDirectory << "/frame-" << std::setfill('0') << std::setw(4) << portfolioFrame << ".ppm";
+		std::ofstream out(path.str(), std::ios::binary);
+		if (!out) { std::cerr << "Cannot write frame: " << path.str() << std::endl; Exit(); return; }
+		out << "P6\n" << m_width << " " << m_height << "\n255\n";
+		for (int row = m_height - 1; row >= 0; --row)
+			out.write(reinterpret_cast<const char*>(pixels.data() + row * m_width * 3), m_width * 3);
+		out.close();
+		++portfolioFrame;
+		if (portfolioFrame % 30 == 0) std::cout << "Captured frame " << portfolioFrame << "/360" << std::endl;
+		if (portfolioFrame == 360) { std::cout << "Portfolio framebuffer capture complete." << std::endl; Exit(); }
+	}
 }

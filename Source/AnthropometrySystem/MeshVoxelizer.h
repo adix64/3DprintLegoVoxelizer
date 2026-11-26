@@ -45,6 +45,7 @@ struct MeasureableCharacter
 	std::string mName;
 	SimpleScene *anthroSys;
 	Mesh *mMesh = NULL, *mVoxelMesh = NULL;
+	Texture2D *sourceTexture = nullptr;
 	std::vector<glm::vec3> pc_points, pc_colors;
 	std::vector<std::vector<glm::vec3>> Yvoxels, YvoxCols;
 	std::vector<unsigned> indexLayerStops;
@@ -56,7 +57,7 @@ struct MeasureableCharacter
 	std::vector<DebugPoint> debugPoints;
 	std::vector<DebugLine> debugLines;
 	int currentLayer = 1;
-	float voxResolution = .5f;
+	float voxResolution = 2.0f;
 	
 };
 
@@ -68,6 +69,7 @@ class MeshVoxelizer : public SimpleScene
 
 		void Init() override;
 		void InitTheGUI();
+		void ConfigurePortfolioDemo(const std::string& directory);
 	private:
 		void LoadMaterials();
 		void LoadMeshes();
@@ -153,7 +155,12 @@ private:
 	MeasureableCharacter* crtChr;
 	int crtChrIDX;
 	/////////////////////////these were globals
-	bool showVoxels = false;
+	bool showVoxels = true;
+	bool showGUI = true;
+	bool autoRotate = false;
+	bool portfolioDemo = false;
+	int portfolioFrame = 0;
+	std::string captureDirectory;
 	bool drawBodyWireframe = true;
 	int backgroundID = 0;
 	float lastLayerIncrementTime = 0;
